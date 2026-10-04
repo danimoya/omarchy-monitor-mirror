@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "danimoya.monitor",
+  "name": "Monitor Mirror for Omarchy",
+  "version": "0.1.0-dev",
+  "author": "Daniel Moya",
+  "license": "MIT",
+  "description": "Extend/Mirror controls and opt-in automatic external-display mirroring for laptops.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Monitor Mirror for Omarchy",
+    "description": "Extend/Mirror controls and opt-in automatic external-display mirroring for laptops.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.monitor"
+  }
+}

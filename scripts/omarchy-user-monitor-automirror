@@ -1,0 +1,33 @@
+#!/bin/bash
+
+# Mirror the laptop display onto a newly connected external monitor by default
+# (instead of extending). Switch back anytime from the Display bar panel.
+
+SOCKET="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+
+automirror() {
+  # Lid closed while docked: clamshell mode owns the displays.
+  omarchy-hw-clamshell && return 0
+  omarchy-hyprland-toggle-enabled internal-monitor-mirror && return 0
+
+  # Give Hyprland a moment to finish bringing the new output up.
+  sleep 1
+  omarchy-hyprland-monitor-internal-mirror on
+}
+
+# External monitor already attached at login.
+if omarchy-hyprland-monitor-external-active; then
+  automirror
+fi
+
+while read -r event; do
+  case "$event" in
+    monitoraddedv2\>\>*)
+      data="${event#*>>}"
+      name="${data#*,}"
+      name="${name%%,*}"
+      [[ $name =~ ^(eDP|LVDS|DSI)- ]] && continue
+      automirror
+      ;;
+  esac
+done < <(socat -U - "UNIX-CONNECT:$SOCKET")
