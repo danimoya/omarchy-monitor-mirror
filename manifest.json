@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "danimoya.monitor",
-  "name": "Monitor Mirror for Omarchy",
+  "name": "Monitor Mirror & Best-Fit for Omarchy",
   "version": "0.1.0-dev",
   "author": "Daniel Moya",
   "license": "MIT",
-  "description": "Extend/Mirror controls and opt-in automatic external-display mirroring for laptops.",
+  "description": "EDID physical aspect-ratio best-fit resolution intelligence, quick aspect-ratio switcher, Extend/Mirror controls, and optional automatic external-display mirroring.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,8 +13,8 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Monitor Mirror for Omarchy",
-    "description": "Extend/Mirror controls and opt-in automatic external-display mirroring for laptops.",
+    "displayName": "Monitor Mirror & Best-Fit",
+    "description": "EDID aspect-ratio auto-adapt resolution fit, Extend/Mirror controls, and optional automatic mirroring.",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

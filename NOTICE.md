@@ -1,4 +1,4 @@
-Derived from Omarchy's display panel, with Daniel Moya's Extend/Mirror controls and hotplug helper.
+Derived from Omarchy's display panel, with Daniel Moya's EDID physical aspect-ratio best-fit intelligence, quick aspect-ratio switcher, Extend/Mirror controls, and hotplug/best-fit helper scripts.
 
 Maintainer: Daniel Moya (@danimoya), me@danimoya.com.
 

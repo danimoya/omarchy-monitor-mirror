@@ -1,0 +1,7 @@
+{
+  "fit.label": "Fit",
+  "fit.best": "Best fit",
+  "fit.tooltip": "Apply best physical aspect match (%1)",
+  "fit.cycleTooltip": "Switch to %1 (%2)",
+  "fit.aspectMismatch": "Aspect mismatch"
+}

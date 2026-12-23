@@ -1,11 +1,11 @@
 # Validation record
 
-Prepared on 2026-10-04 against the laptop's installed Omarchy 4.0.0.alpha.
+Updated on 2026-12-23 against Omarchy `4.6.1-1` (Hyprland + Quickshell).
 
 - `omarchy plugin validate .`: passed.
-- Bash syntax checks for bundled scripts: passed.
-- Source scan: no access tokens, refresh tokens, private keys, or machine-specific home paths detected in non-documentation source.
-- QML lint completed with warnings. The tool was given an import root mapping `qs` to the installed Omarchy shell. Warnings include Quickshell process signal metadata and, for inherited panels/views, dynamic properties. This is not a clean semantic-lint result.
+- `node tests/aspect-fit.test.js`: passed (EDID physical aspect-ratio matching on ultrawide displays advertising non-native 16:9 modes, distinct aspect grouping, resolution filtering, and aspect labels).
+- `bash -n scripts/omarchy-monitor-best-fit` and `bash -n scripts/omarchy-user-monitor-automirror`: passed.
+- Source scan: no access tokens, refresh tokens, private keys, or machine-specific home paths/monitor serials detected in tracked source.
+- Live runtime verification (2026-12-22): `danimoya.monitor` and `omarchy-monitor-best-fit` verified against dual-display laptop + 21:9 ultrawide setup.
 
-No publishing copy was installed into the active desktop. No runtime lock/display changes were made. Current-stable compatibility, fresh-account installation/removal, visual preview, and the repository's RELEASE-CHECKLIST.md remain required before a supported release.
-
+Remaining before a tagged release: portable service lifecycle for automirroring, fresh-account install/removal check, preview images, and the hardware matrix in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md).

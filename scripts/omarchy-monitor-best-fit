@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Detect the best-fit mode (and distinct aspect-ratio candidates) for a Hyprland
+# monitor using its EDID physical dimensions (physicalWidth/physicalHeight).
+#
+# Usage:
+#   omarchy-monitor-best-fit [--monitor NAME] [--list] [--apply] [--cycle]
+#
+# Default (no flags): prints the best-fit WIDTHxHEIGHT@RATE for the focused monitor.
+#   --list   prints JSON array of top mode per distinct aspect ratio (best first)
+#   --apply  applies the best-fit mode via omarchy hyprland monitor resolution
+#   --cycle  cycles to the next aspect-ratio candidate and applies it
+
+monitor_name=""
+mode_action="print"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --monitor)
+      monitor_name="${2:-}"
+      shift 2
+      ;;
+    --list)
+      mode_action="list"
+      shift
+      ;;
+    --apply)
+      mode_action="apply"
+      shift
+      ;;
+    --cycle)
+      mode_action="cycle"
+      shift
+      ;;
+    -h|--help)
+      sed -n '3,12p' "$0" | sed 's/^# \?//'
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ -n "$monitor_name" ]]; then
+  info=$(hyprctl monitors -j | jq -e -c --arg name "$monitor_name" '.[] | select(.name == $name)')
+else
+  info=$(hyprctl monitors -j | jq -e -c '.[] | select(.focused == true)')
+fi
+
+target_name=$(jq -r '.name' <<<"$info")
+
+candidates=$(jq -c '
+  (.physicalWidth // 0) as $pw |
+  (.physicalHeight // 0) as $ph |
+  ($pw > 0 and $ph > 0) as $has_phys |
+  (if $has_phys then ($pw / $ph) else 0 end) as $phys_ratio |
+  [
+    .availableModes[]
+    | capture("^(?<w>[0-9]+)x(?<h>[0-9]+)@(?<rate>[0-9.]+)Hz$")
+    | { w: (.w | tonumber), h: (.h | tonumber), rate: (.rate | tonumber) }
+    | select(.h >= 720)
+  ]
+  | group_by("\(.w)x\(.h)")
+  | map(max_by(.rate))
+  | map(
+      (.w / .h) as $ratio |
+      (if ($ratio > 3.2) then "32:9"
+       elif ($ratio > 2.25) then "21:9"
+       elif ($ratio > 1.9) then "2:1"
+       elif ($ratio > 1.7) then "16:9"
+       elif ($ratio > 1.55) then "16:10"
+       elif ($ratio > 1.25) then "4:3"
+       else "\(($ratio * 100 | round) / 100):1" end) as $aspect |
+      (if $has_phys then
+         (((.w / $pw) - (.h / $ph)) | fabs) / (([(.w / $pw), (.h / $ph)] | max))
+       else
+         1
+       end) as $mismatch |
+      . + {
+        size: "\(.w)x\(.h)",
+        mode: "\(.w)x\(.h)@\(.rate | . * 100 | round / 100)",
+        ratio: $ratio,
+        aspect: $aspect,
+        pixels: (.w * .h),
+        mismatch: $mismatch,
+        matchesPhysical: ($has_phys and ($mismatch <= 0.1))
+      }
+    )
+  | group_by(.aspect)
+  | map(sort_by(-(.matchesPhysical | if . then 1 else 0 end), -.pixels, -.rate) | .[0])
+  | sort_by(-(.matchesPhysical | if . then 1 else 0 end), .mismatch, -.pixels, -.rate)
+  | map({
+      size,
+      mode,
+      w,
+      h,
+      rate: (.rate | . * 100 | round / 100),
+      aspect,
+      matchesPhysical,
+      mismatch: ((.mismatch * 1000 | round) / 10)
+    })
+' <<<"$info")
+
+case "$mode_action" in
+  list)
+    echo "$candidates"
+    ;;
+  print)
+    jq -r '.[0].mode // empty' <<<"$candidates"
+    ;;
+  apply)
+    best=$(jq -r '.[0].mode // empty' <<<"$candidates")
+    if [[ -z "$best" ]]; then
+      echo "No suitable mode found for $target_name" >&2
+      exit 1
+    fi
+    echo "Applying best fit for $target_name: $best"
+    omarchy hyprland monitor resolution --monitor "$target_name" "$best"
+    ;;
+  cycle)
+    current_size=$(jq -r '"\(.width)x\(.height)"' <<<"$info")
+    next=$(jq -r --arg cur "$current_size" '
+      (map(.size) | index($cur)) as $idx |
+      if $idx == null then .[0].mode
+      else .[($idx + 1) % length].mode
+      end
+    ' <<<"$candidates")
+    if [[ -z "$next" ]]; then
+      echo "No candidate modes found for $target_name" >&2
+      exit 1
+    fi
+    echo "Cycling $target_name -> $next"
+    omarchy hyprland monitor resolution --monitor "$target_name" "$next"
+    ;;
+esac
