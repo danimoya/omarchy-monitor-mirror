@@ -303,6 +303,10 @@ Panel {
   }
 
   function activateCursor() {
+    if (focusSection === "layout" && hasDraftLayout) {
+      commitDraftLayout()
+      return
+    }
     if (focusSection === "mirror" && selectedIndex >= 0 && selectedIndex < mirrorModes.length) {
       setMirror(mirrorModes[selectedIndex] === "mirror")
       return
@@ -554,6 +558,7 @@ Panel {
 
   function setMirror(enabled) {
     if (enabled === mirrorEnabled) return
+    draftRects = null
     pendingMirror = enabled ? "on" : "off"
     mirrorSettle.restart()
     runAction(["omarchy-hyprland-monitor-internal-mirror", enabled ? "on" : "off"])
@@ -600,21 +605,48 @@ Panel {
     closeRotateMenu()
   }
 
-  // ctrl+h/j/k/l on the layout: the shown display to that side of the rest.
+  // ctrl+h/j/k/l on the layout: stage the shown display to that side of the rest.
   function placeShown(side) {
     if (!current || !layoutMovable) return
     var name = current.name
-    applyLayout(function() { return Model.placeDisplay(layoutRects, name, side) })
+    stageLayout(function() { return Model.placeDisplay(shownRects, name, side) })
   }
 
   function closeRotateMenu() {
     rotateMenuName = ""
   }
 
+  // Interactive canvas draft: users drag monitors to arrange them freely, then
+  // click Apply to commit once to Hyprland (or Reset to discard).
+  property var draftRects: null
+  readonly property bool hasDraftLayout: draftRects !== null
+    && !Model.sameLayout(draftRects, Model.normalizeLayout(Model.copyRects(layoutRects)))
+
   // A moved display stays where it was put in the map until the state read
   // after the move catches up, instead of snapping back for a moment.
   property var pendingRects: null
-  readonly property var shownRects: pendingRects || layoutRects
+  readonly property var shownRects: pendingRects || draftRects || layoutRects
+
+  function stageLayout(place) {
+    var rects = place()
+    if (!rects) return
+    if (Model.sameLayout(rects, Model.normalizeLayout(Model.copyRects(layoutRects)))) {
+      draftRects = null
+    } else {
+      draftRects = rects
+    }
+  }
+
+  function discardDraftLayout() {
+    draftRects = null
+  }
+
+  function commitDraftLayout() {
+    if (!hasDraftLayout) return
+    var staged = Model.copyRects(draftRects)
+    draftRects = null
+    applyLayout(function() { return staged })
+  }
 
   // Apply the arrangement `place` works out from layoutRects, unless it
   // leaves everything where it was. Behind another command it waits its turn
@@ -692,6 +724,7 @@ Panel {
   // the cursor until hover or the first navigation key.
   onOpenedChanged: {
     closeRotateMenu()
+    draftRects = null
     if (opened) {
       refresh()
       selectedName = ""
@@ -905,9 +938,10 @@ Panel {
         if (root.rotateMenuName !== "") root.applyRotateMenu()
         else if (root.cursorActive) root.activateCursor()
       }
-      // Esc closes the rotate menu first, then the panel.
+      // Esc closes the rotate menu first, then discards any staged canvas draft, then closes the panel.
       onCloseRequested: {
         if (root.rotateMenuName !== "") root.closeRotateMenu()
+        else if (root.hasDraftLayout) root.discardDraftLayout()
         else root.close()
       }
       onTabRequested: function(direction) { root.switchPanel(direction) }
@@ -1443,23 +1477,18 @@ Panel {
               }
             }
 
-            // Padded like a slider's track, around a map as tall as the arrangement.
-            // No row box: the keyboard cursor shows on the shown display instead.
+            // Framed interactive monitor position canvas: drag monitors into place
+            // with live snapped drop preview, then click Apply to commit.
             Item {
               id: layoutRow
               readonly property bool hasCursor: root.layoutMovable && root.cursorActive && root.focusSection === "layout"
               width: parent.width
-              height: layoutMap.implicitHeight + panelColumn.sliderInset * 2
+              height: layoutMap.implicitHeight
               onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(layoutRow)
 
               LayoutMap {
                 id: layoutMap
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: Style.space(6)
-                anchors.rightMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                height: implicitHeight
+                anchors.fill: parent
                 hasCursor: layoutRow.hasCursor
               }
 
@@ -1473,18 +1502,93 @@ Panel {
               HoverHandler { id: layoutHover }
             }
 
-            // The keys the map takes, while it's hovered or the keyboard is on
-            // it; a lone or mirrored map isn't a stop, so the row above shows
-            // its hint instead. Its room stays reserved and it appears without
-            // a fade, so nothing shifts as the pointer crosses the map.
+            // Canvas coordinates readout + Reset / Apply action bar
+            Item {
+              id: layoutActionBar
+              visible: root.layoutMovable
+              width: parent.width
+              implicitHeight: Math.max(layoutStatusCol.implicitHeight, layoutActionButtons.implicitHeight)
+
+              Column {
+                id: layoutStatusCol
+                anchors.left: parent.left
+                anchors.right: layoutActionButtons.left
+                anchors.rightMargin: Style.spacing.sm
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: root.hasDraftLayout ? strings.t("layout.unsaved") : strings.t("layout.dragHint")
+                  color: root.hasDraftLayout ? Commons.Color.accent : Qt.darker(root.bar ? root.bar.foreground : Commons.Color.foreground, 1.55)
+                  font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                  font.pixelSize: Style.font.caption
+                  font.bold: root.hasDraftLayout
+                  elide: Text.ElideRight
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: parent.width
+                  text: Model.formatLayoutPositions(root.shownRects)
+                  color: Qt.darker(root.bar ? root.bar.foreground : Commons.Color.foreground, 1.55)
+                  font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                  font.pixelSize: Style.font.caption
+                  elide: Text.ElideRight
+                }
+              }
+
+              Row {
+                id: layoutActionButtons
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(6)
+
+                Button {
+                  visible: root.hasDraftLayout
+                  enabled: !root.actionBusy
+                  bordered: true
+                  text: strings.t("layout.reset")
+                  tooltipText: strings.t("layout.resetTooltip")
+                  foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
+                  fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                  fontSize: Style.font.caption
+                  horizontalPadding: Style.space(8)
+                  verticalPadding: Style.space(4)
+                  onClicked: root.discardDraftLayout()
+                }
+
+                Button {
+                  id: applyLayoutButton
+                  enabled: root.hasDraftLayout && !root.actionBusy
+                  opacity: enabled ? 1.0 : 0.45
+                  bordered: true
+                  selected: root.hasDraftLayout
+                  iconText: "\u{F012C}"
+                  text: strings.t("layout.apply")
+                  tooltipText: strings.t("layout.applyTooltip")
+                  foreground: root.bar ? root.bar.foreground : Commons.Color.foreground
+                  accent: Commons.Color.accent
+                  fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                  fontSize: Style.font.caption
+                  iconSize: Style.font.caption
+                  horizontalPadding: Style.space(10)
+                  verticalPadding: Style.space(4)
+                  onClicked: root.commitDraftLayout()
+                }
+              }
+            }
+
+            // Rotate hint for single / mirrored display mode
             Text {
-              readonly property bool shown: layoutHover.hovered || (root.cursorActive &&
-                (root.focusSection === "layout" || (!root.layoutMovable && root.focusSection === "mirror")))
+              visible: !root.layoutMovable
+              readonly property bool shown: layoutHover.hovered || (root.cursorActive && root.focusSection === "mirror")
               width: parent.width
               horizontalAlignment: Text.AlignHCenter
               wrapMode: Text.WordWrap
               textFormat: Text.PlainText
-              text: root.layoutMovable ? Commons.I18n.t("monitor.layoutHint") : Commons.I18n.t("monitor.rotateHint")
+              text: Commons.I18n.t("monitor.rotateHint")
               color: Qt.darker(root.bar.foreground, 1.55)
               font.family: root.bar.fontFamily
               font.pixelSize: Style.font.caption
@@ -1647,13 +1751,26 @@ Panel {
     }
   }
 
-  // The displays drawn where they sit, at their relative sizes. Drag one
-  // against another's side to move it there; it lines up with that display's
-  // start, center or end when dropped near one. Clicking one shows it above.
-  component LayoutMap: Item {
+  // Framed interactive position canvas: displays drawn at their relative logical
+  // sizes with generous room on all sides to drag monitors above, below, left, or
+  // right of each other. Shows a live snapped drop-preview ghost while dragging;
+  // dropping stages the arrangement so the user can review and click Apply.
+  component LayoutMap: BorderSurface {
     id: map
-    // The keyboard is on the map: ctrl+h/j/k/l moves the shown display.
+    // The keyboard is on the map: ctrl+h/j/k/l stages the shown display.
     property bool hasCursor: false
+    property var snapGhost: null
+    property string draggingName: ""
+
+    readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
+    readonly property string ff: root.bar ? root.bar.fontFamily : Style.font.family
+
+    radius: Style.cornerRadius
+    color: Style.normalFillFor(fg, Commons.Color.accent)
+    borderSpec: hasCursor
+      ? Border.controlSpec("hover-cursor", fg, Commons.Color.accent)
+      : Border.controlSpec("normal", fg, Commons.Color.accent)
+    clip: true
 
     readonly property var bounds: {
       var rects = root.shownRects
@@ -1673,9 +1790,6 @@ Panel {
       b.h = Math.max(1, bottom - b.y)
       return b
     }
-    // Room either side for a display dragged past the arrangement's edge, and
-    // no taller than a slider row or two.
-    readonly property real ratio: Math.min(width * 0.8 / bounds.w, Style.space(100) / bounds.h)
     // A display that others mirror is drawn as a stack: one card behind it,
     // up and to the right, per display showing the same picture.
     readonly property real stackStep: Style.space(6)
@@ -1685,9 +1799,57 @@ Panel {
         depth = Math.max(depth, (root.mirroredBy[root.shownRects[i].name] || []).length)
       return depth
     }
-    implicitHeight: bounds.h * ratio + stackDepth * stackStep
+    implicitHeight: root.layoutMovable ? Style.space(150) : Style.space(88)
+    // Leave comfortable headroom around all four edges of the arrangement so
+    // monitors can be dragged above, below, left, or right without clipping.
+    readonly property real ratio: root.layoutMovable
+      ? Math.min(Math.max(1, width) * 0.56 / bounds.w, Math.max(1, height) * 0.52 / bounds.h)
+      : Math.min(Math.max(1, width) * 0.68 / bounds.w, Math.max(1, height - Style.space(26)) / bounds.h)
     readonly property real offsetX: (width - bounds.w * ratio - stackDepth * stackStep) / 2
     readonly property real offsetY: (height - bounds.h * ratio + stackDepth * stackStep) / 2
+
+    // Subtle alignment grid inside the canvas
+    Canvas {
+      id: gridCanvas
+      anchors.fill: parent
+      visible: root.layoutMovable && width > 0 && height > 0
+      opacity: 0.08
+      onWidthChanged: requestPaint()
+      onHeightChanged: requestPaint()
+      onVisibleChanged: if (visible) requestPaint()
+      onPaint: {
+        var ctx = getContext("2d")
+        ctx.clearRect(0, 0, width, height)
+        var step = Math.max(16, Math.round(Style.space(22)))
+        ctx.strokeStyle = root.bar ? root.bar.foreground : Commons.Color.foreground
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        for (var x = step; x < width; x += step) {
+          ctx.moveTo(x + 0.5, 0)
+          ctx.lineTo(x + 0.5, height)
+        }
+        for (var y = step; y < height; y += step) {
+          ctx.moveTo(0, y + 0.5)
+          ctx.lineTo(width, y + 0.5)
+        }
+        ctx.stroke()
+      }
+    }
+
+    // Live snapped target ghost while dragging a monitor
+    Rectangle {
+      id: snapPreview
+      visible: map.snapGhost !== null
+      x: map.snapGhost ? map.offsetX + (map.snapGhost.x - map.bounds.x) * map.ratio : 0
+      y: map.snapGhost ? map.offsetY + (map.snapGhost.y - map.bounds.y) * map.ratio : 0
+      width: map.snapGhost ? Math.max(4, map.snapGhost.w * map.ratio - 2) : 0
+      height: map.snapGhost ? Math.max(4, map.snapGhost.h * map.ratio - 2) : 0
+      z: 2
+      radius: Style.cornerRadius > 0 ? Style.space(3) : 0
+      color: Util.alpha(Commons.Color.accent, 0.14)
+      border.width: 2
+      border.color: Commons.Color.accent
+    }
 
     Repeater {
       model: root.shownRects
@@ -1707,13 +1869,13 @@ Panel {
         y: map.offsetY + (modelData.y - map.bounds.y) * map.ratio + dragY
         width: Math.max(4, modelData.w * map.ratio - 2)
         height: Math.max(4, modelData.h * map.ratio - 2)
-        z: dragging ? 1 : 0
+        z: dragging ? 4 : (isCurrent ? 1 : 0)
         radius: Style.cornerRadius > 0 ? Style.space(3) : 0
-        color: isCurrent
+        color: dragging || isCurrent
           ? Style.selectedFillFor(root.bar.foreground, Commons.Color.accent)
           : Style.hoverFillFor(root.bar.foreground, Commons.Color.accent)
-        border.width: isCurrent && map.hasCursor ? 2 : 1
-        border.color: isCurrent ? Commons.Color.accent : Qt.darker(root.bar.foreground, 1.6)
+        border.width: dragging || (isCurrent && map.hasCursor) ? 2 : 1
+        border.color: dragging || isCurrent ? Commons.Color.accent : Qt.darker(root.bar.foreground, 1.55)
 
         // The fill is translucent, so back it with the panel's own surface
         // to keep the cards behind from showing through.
@@ -1748,17 +1910,34 @@ Panel {
           }
         }
 
-        Text {
+        Column {
           anchors.centerIn: parent
           width: parent.width - Style.space(6)
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
-          text: [screenRect.modelData.name].concat(root.mirroredBy[screenRect.modelData.name] || []).join(" + ")
-          color: root.bar.foreground
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: screenRect.isCurrent
-          elide: Text.ElideRight
+          spacing: Style.space(1)
+
+          Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: [screenRect.modelData.name].concat(root.mirroredBy[screenRect.modelData.name] || []).join(" + ")
+            color: root.bar.foreground
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: screenRect.isCurrent || screenRect.dragging
+            elide: Text.ElideRight
+          }
+
+          Text {
+            visible: root.layoutMovable && screenRect.height >= Style.space(34)
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: screenRect.modelData.x + "," + screenRect.modelData.y
+            color: Qt.darker(root.bar.foreground, 1.45)
+            font.family: root.bar.fontFamily
+            font.pixelSize: Math.max(9, Style.font.caption - 1)
+            elide: Text.ElideRight
+          }
         }
 
         MouseArea {
@@ -1784,24 +1963,41 @@ Panel {
             var point = mapToItem(map, mouse.x, mouse.y)
             screenRect.dragX = point.x - screenRect.pressX
             screenRect.dragY = point.y - screenRect.pressY
+            if (Math.abs(screenRect.dragX) + Math.abs(screenRect.dragY) > 3) {
+              map.draggingName = screenRect.modelData.name
+              var lx = map.bounds.x + (screenRect.x - map.offsetX) / map.ratio
+              var ly = map.bounds.y + (screenRect.y - map.offsetY) / map.ratio
+              var snap = Style.space(10) / map.ratio
+              var snapped = Model.snapDisplay(root.shownRects, screenRect.modelData.name, lx, ly, snap)
+              map.snapGhost = snapped ? snapped.placed : null
+            } else {
+              map.snapGhost = null
+            }
           }
           onReleased: function(mouse) {
             if (mouse.button === Qt.RightButton) return
             var name = screenRect.modelData.name
             var moved = Math.abs(screenRect.dragX) + Math.abs(screenRect.dragY) > 3
-            // Back into layout space; snap within about 8 map pixels.
+            // Back into layout space; snap within about 10 map pixels.
             var x = map.bounds.x + (screenRect.x - map.offsetX) / map.ratio
             var y = map.bounds.y + (screenRect.y - map.offsetY) / map.ratio
-            // Reset first: applying the move redraws the map, this box included.
             screenRect.dragX = 0
             screenRect.dragY = 0
-            var snap = Style.space(8) / map.ratio
-            if (moved) root.applyLayout(function() { return Model.dropDisplay(root.layoutRects, name, x, y, snap) })
-            else root.selectDisplay(name)
+            map.snapGhost = null
+            map.draggingName = ""
+            var snap = Style.space(10) / map.ratio
+            if (moved) {
+              root.selectDisplay(name)
+              root.stageLayout(function() { return Model.dropDisplay(root.shownRects, name, x, y, snap) })
+            } else {
+              root.selectDisplay(name)
+            }
           }
           onCanceled: {
             screenRect.dragX = 0
             screenRect.dragY = 0
+            map.snapGhost = null
+            map.draggingName = ""
           }
         }
       }

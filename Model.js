@@ -321,8 +321,9 @@ function alignAlong(pos, size, start, length, snap) {
 
 // Where a display dropped with its corner at (x, y) lands: against a side of
 // one of the others, at the spot nearest the drop that overlaps nothing.
-// Returns the whole layout, normalized, or null when nothing fits.
-function dropDisplay(rects, name, x, y, snap) {
+// Returns { placed, normalized } so a canvas can render a live snap ghost
+// against stationary monitors while dragging, then commit the normalized layout.
+function snapDisplay(rects, name, x, y, snap) {
   var all = copyRects(rects)
   var moving = null
   var others = []
@@ -356,7 +357,22 @@ function dropDisplay(rects, name, x, y, snap) {
   }
   if (!best) return null
 
-  return normalizeLayout(all.map(function(rect) { return rect.name === name ? best : rect }))
+  var normalized = normalizeLayout(all.map(function(rect) { return rect.name === name ? best : rect }))
+  return { placed: best, normalized: normalized }
+}
+
+// Returns the whole normalized layout after dropping `name` at (x, y), or null.
+function dropDisplay(rects, name, x, y, snap) {
+  var snapped = snapDisplay(rects, name, x, y, snap)
+  return snapped ? snapped.normalized : null
+}
+
+function formatLayoutPositions(rects) {
+  var list = copyRects(rects)
+  var parts = []
+  for (var i = 0; i < list.length; i++)
+    parts.push(list[i].name + " " + list[i].x + "," + list[i].y)
+  return parts.join(" · ")
 }
 
 // Move a display to one side of all the others, centered along it.

@@ -17,6 +17,10 @@ By **Daniel Moya** — [@danimoya](https://github.com/danimoya) · me@danimoya.c
   - `omarchy-monitor-best-fit --list` — JSON array of top mode per distinct aspect ratio (physical match first)
   - `omarchy-monitor-best-fit --apply` — apply the best physical aspect match via `omarchy hyprland monitor resolution`
   - `omarchy-monitor-best-fit --cycle` — cycle through distinct aspect-ratio candidates
+- **Interactive Monitor Position Canvas (`Panel.qml`, `Model.js`):**
+  - Framed, grid-backed position canvas inside the bar display panel with room on all four sides to drag monitors left, right, above, or below each other with the mouse.
+  - Shows a live snapped drop-preview ghost while dragging and per-monitor logical `(x, y)` coordinates.
+  - Stages changes in-canvas so you can adjust freely and click **Apply** to commit once via `omarchy-hyprland-monitor-layout` (or **Reset** / `Esc` to discard).
 - **Extend/Mirror controls & optional hotplug helper (`scripts/omarchy-user-monitor-automirror`):**
   - Extend/Mirror controls in the display panel when internal and external displays are present, plus optional automatic laptop mirroring on external display hotplug.
 

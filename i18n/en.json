@@ -3,5 +3,11 @@
   "fit.best": "Best fit",
   "fit.tooltip": "Apply best physical aspect match (%1)",
   "fit.cycleTooltip": "Switch to %1 (%2)",
-  "fit.aspectMismatch": "Aspect mismatch"
+  "fit.aspectMismatch": "Aspect mismatch",
+  "layout.apply": "Apply",
+  "layout.applyTooltip": "Apply staged monitor positions",
+  "layout.reset": "Reset",
+  "layout.resetTooltip": "Discard unsaved monitor positions",
+  "layout.unsaved": "Unsaved",
+  "layout.dragHint": "Drag monitors to position · Click Apply to save"
 }

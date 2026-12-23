@@ -44,4 +44,35 @@ assert.equal(sandbox.aspectLabel(1920, 1080), "16:9")
 assert.equal(sandbox.aspectLabel(1920, 1200), "16:10")
 assert.equal(sandbox.aspectLabel(1024, 768), "4:3")
 
-console.log("All monitor EDID aspect-fit tests passed.")
+// Interactive monitor position canvas: snapDisplay & dropDisplay & formatLayoutPositions.
+const dual = [
+  { name: "eDP-1", x: 0, y: 0, w: 1536, h: 864 },
+  { name: "HDMI-A-1", x: 1536, y: 0, w: 2150, h: 900 }
+]
+
+// Dragging HDMI-A-1 to the left of eDP-1 produces un-normalized ghost at x=-2150
+// and normalized layout with HDMI-A-1 at (0,0) and eDP-1 at (2150,0).
+const snappedLeft = sandbox.snapDisplay(dual, "HDMI-A-1", -2100, 10, 40)
+assert.ok(snappedLeft)
+assert.equal(snappedLeft.placed.x, -2150)
+assert.equal(snappedLeft.placed.y, 0)
+assert.deepEqual(
+  Array.from(snappedLeft.normalized, (r) => [r.name, r.x, r.y]),
+  [["eDP-1", 2150, 0], ["HDMI-A-1", 0, 0]]
+)
+
+// Dragging HDMI-A-1 above eDP-1 snaps cleanly onto the top edge without overlap.
+const snappedAbove = sandbox.snapDisplay(dual, "HDMI-A-1", -300, -880, 40)
+assert.ok(snappedAbove)
+assert.equal(snappedAbove.placed.y, -900)
+const normAbove = snappedAbove.normalized
+const edpAbove = normAbove.find((r) => r.name === "eDP-1")
+const hdmiAbove = normAbove.find((r) => r.name === "HDMI-A-1")
+assert.equal(hdmiAbove.y, 0)
+assert.equal(edpAbove.y, 900)
+assert.equal(sandbox.overlaps(edpAbove, hdmiAbove), false)
+
+// Formatting layout positions for the canvas footer readout.
+assert.equal(sandbox.formatLayoutPositions(dual), "eDP-1 0,0 · HDMI-A-1 1536,0")
+
+console.log("All monitor EDID aspect-fit & position canvas tests passed.")
